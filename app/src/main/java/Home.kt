@@ -247,24 +247,12 @@ class Home:ComponentActivity(){
         if(!show)Box(Modifier.fillMaxSize().background(Color(0xff121211)),contentAlignment=Alignment.Center){
             if(active)Text(State.status,color=ivory) else Button(onClick={act("Start")},shape=rounded){Text("Start monitoring")}
         }
-        if(Capture.status.isNotEmpty()){
-            var seconds by remember(Capture.started){mutableLongStateOf(0)}
-            LaunchedEffect(Capture.started){
-                while(Capture.started>0){
-                    seconds=(now()-Capture.started)/1000
-                    delay(250)
-                }
-            }
-            val label=if(Capture.status=="REC")"REC %02d:%02d".format(seconds/60,seconds%60) else Capture.status
-            Text(label,Modifier.align(Alignment.TopCenter).padding(6.dp)
-                .background(Color.Black.copy(alpha=.8f),rounded).padding(horizontal=10.dp,vertical=4.dp),
-                color=ivory,fontWeight=FontWeight.Bold,fontSize=14.sp)
-        }
+        if(Capture.status.isNotEmpty())RecordingBadge(Capture.status,Capture.started,Modifier.align(Alignment.TopCenter))
         if(!pip){
             Row(Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha=.62f),rounded)){
                 if(active && (show || Capture.status.isNotEmpty()))CaptureButtons()
-                IconButton({act(if(full)"Shrink" else "Expand")}){
-                    Glyph(if(full)Mark.Shrink else Mark.Expand,"Toggle full screen",30)
+                IconButton({act(if(full)"Shrink" else "Expand")},Modifier.size(62.dp)){
+                    Glyph(if(full)Mark.Shrink else Mark.Expand,"Toggle full screen",39)
                 }
             }
             if(full && active) IconButton({act("PiP")},Modifier.align(Alignment.BottomStart)){Glyph(Mark.FloatWindow,"Picture in picture")}
@@ -272,6 +260,20 @@ class Home:ComponentActivity(){
         }
         if(full && State.status!="Live" && active)Text(State.status,Modifier.align(Alignment.TopStart).background(ink).padding(5.dp),color=bad)
     }
+}
+
+@Composable internal fun RecordingBadge(status:String,tap:Long,modifier:Modifier=Modifier){
+    var seconds by remember(tap){mutableLongStateOf(0)}
+    LaunchedEffect(tap,status){
+        while(status=="REC"){
+            val elapsed=(now()-tap).coerceAtLeast(0)
+            seconds=elapsed/1000
+            delay(1000-elapsed%1000)
+        }
+    }
+    val label=if(status=="REC")"REC %02d:%02d".format(java.util.Locale.US,seconds/60,seconds%60) else status
+    Text(label,modifier.padding(6.dp).background(if(status=="REC")Color(0xffac2525) else ink,rounded)
+        .padding(horizontal=10.dp,vertical=4.dp),color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp)
 }
 
 @Composable internal fun CaptureButtons(){
@@ -288,12 +290,25 @@ class Home:ComponentActivity(){
         else {video=clip;request.launch(permission)}
     }
     val busy=Capture.status.isNotEmpty()
-    IconButton({take(false)},enabled=State.image && !Capture.snapping){Glyph(Mark.Photo,"Save photo",26)}
-    IconButton({if(busy)Capture.stop() else take(true)},enabled=Capture.status!="Saving…"){
-        Box(Modifier.size(26.dp).border(2.dp,ivory,RoundedCornerShape(50))
-            .semantics{contentDescription=if(busy)"Stop recording" else "Record video with camera audio"},
+    IconButton({take(false)},Modifier.size(62.dp),enabled=State.image && !Capture.snapping){Glyph(Mark.Photo,"Save photo",34)}
+    RecordControl(busy,Capture.status=="Saving…",{take(true)},{Capture.stop()})
+}
+
+@Composable internal fun RecordControl(busy:Boolean,saving:Boolean,record:()->Unit,stop:()->Unit){
+    if(busy){
+        IconButton(onClick=stop,enabled=!saving,modifier=Modifier.size(62.dp)
+            .semantics{contentDescription=if(saving)"Saving recording" else "Stop recording"}){
+            if(saving)CircularProgressIndicator(Modifier.size(30.dp),color=ivory)
+            else Box(Modifier.size(36.dp).background(Color(0xffbc2525),RoundedCornerShape(6.dp)),
+                contentAlignment=Alignment.Center){
+                Box(Modifier.size(21.dp).background(Color.White))
+            }
+        }
+    }else IconButton(record,Modifier.size(62.dp)){
+        Box(Modifier.size(34.dp).border(2.dp,ivory,RoundedCornerShape(50))
+            .semantics{contentDescription="Record video with camera audio"},
             contentAlignment=Alignment.Center){
-            Box(Modifier.size(if(busy)12.dp else 16.dp).background(Color(0xffff6259),RoundedCornerShape(if(busy)2.dp else 8.dp)))
+            Box(Modifier.size(21.dp).background(Color(0xffff6259),RoundedCornerShape(50)))
         }
     }
 }

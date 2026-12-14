@@ -12,11 +12,11 @@ A Logitech C920 supplies the video encoder. A pocket OpenWrt router shares the c
 
 *Left — a phone screenshot from a live C920 stream on the local network. Right — the Settings screen rendered by an Android UI test.*
 
-## Saving a moment in version 1.2
+## Saving a moment in version 1.2.1
 
 The viewer can save a full-frame JPEG or start a timed MP4 clip from the live preview. The phone reuses the original H.264 video and encodes incoming stereo audio as AAC. A bounded queue keeps file writes off the live playback path. The router stores no recordings.
 
-Clips include camera audio even when playback is muted. Saved files appear in the Nestling album and may be copied by gallery backup services. The screenshots above predate these controls. Physical capture tests are pending.
+Clips include camera audio even when playback is muted. Saved files appear in the Nestling album and may be copied by gallery backup services. The screenshots above predate these controls. Version 1.2 saved photos and clips on hardware. Version 1.2.1 adds a rolling in-memory lead-in with sound so the viewer can start a clip without waiting for another keyframe. The 16 MiB packet budget applies to preview history. The timer counts from the tap, and Android receives a media scan request after saving. Device tests of these changes are pending.
 
 ## How it works
 

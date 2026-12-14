@@ -9,25 +9,36 @@ import android.view.PixelCopy
 import android.widget.Toast
 import androidx.compose.runtime.*
 import java.io.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.*
 import kotlin.concurrent.thread
 
 @Suppress("DEPRECATION")
-private fun album(ctx:Context,video:Boolean,write:(FileOutputStream)->Unit){
-    val name="Nestling-${System.currentTimeMillis()}"+if(video)".mp4" else ".jpg"
+private fun album(ctx:Context,video:Boolean,taken:Long,write:(FileOutputStream)->Unit){
+    val name=captureName(Instant.ofEpochMilli(taken).atZone(ZoneId.systemDefault()).toLocalDateTime(),video)
     val mime=if(video)"video/mp4" else "image/jpeg"
     val resolver=ctx.contentResolver
     val table=if(video)MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val values=ContentValues().apply{
         put(MediaStore.MediaColumns.DISPLAY_NAME,name)
         put(MediaStore.MediaColumns.MIME_TYPE,mime)
+        put(MediaStore.Images.ImageColumns.DATE_TAKEN,taken)
+        put(MediaStore.MediaColumns.TITLE,name.substringBeforeLast('.'))
         if(Build.VERSION.SDK_INT>=29){
             put(MediaStore.MediaColumns.RELATIVE_PATH,"DCIM/Nestling")
             put(MediaStore.MediaColumns.IS_PENDING,1)
         }else{
             val dir=File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),"Nestling")
             check(dir.mkdirs() || dir.isDirectory)
-            put(MediaStore.MediaColumns.DATA,File(dir,name).absolutePath)
+            var candidate=File(dir,name)
+            var n=1
+            while(candidate.exists()){
+                candidate=File(dir,name.substringBeforeLast('.')+" ("+(n++)+")."+name.substringAfterLast('.'))
+            }
+            put(MediaStore.MediaColumns.DISPLAY_NAME,candidate.name)
+            put(MediaStore.MediaColumns.DATA,candidate.absolutePath)
         }
     }
     val uri=checkNotNull(resolver.insert(table,values))
@@ -39,13 +50,26 @@ private fun album(ctx:Context,video:Boolean,write:(FileOutputStream)->Unit){
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING,0)
             check(resolver.update(uri,values,null,null)==1)
-        }else android.media.MediaScannerConnection.scanFile(ctx,
-            arrayOf(values.getAsString(MediaStore.MediaColumns.DATA)),arrayOf(mime),null)
+        }
     }catch(e:Throwable){
         resolver.delete(uri,null,null)
         throw e
     }
+    // A gallery refresh is best effort. Never delete a saved file if indexing fails.
+    runCatching{
+        val column=MediaStore.MediaColumns.DATA
+        val path=resolver.query(uri,arrayOf(column),null,null,null)?.use{
+            if(it.moveToFirst())it.getString(0) else null
+        }
+        if(!path.isNullOrEmpty())android.media.MediaScannerConnection.scanFile(ctx,
+            arrayOf(path),arrayOf(mime)){_,_->resolver.notifyChange(table,null)}
+        resolver.notifyChange(uri,null)
+    }
 }
+
+internal fun captureName(date:LocalDateTime,video:Boolean):String =
+    date.format(DateTimeFormatter.ofPattern("'Nursery' MM／dd, HH：mm",Locale.US))+
+        if(video)".mp4" else ".jpg"
 
 internal object Capture {
     private val main=Handler(Looper.getMainLooper())
@@ -55,8 +79,8 @@ internal object Capture {
         private set
     var started by mutableLongStateOf(0)
         private set
-    private class Session(val owner:Camera){
-        val packets=ArrayBlockingQueue<Packet>(96)
+    private class Session(val owner:Camera,val prefix:ArrayDeque<Packet>){
+        val packets=ArrayBlockingQueue<Packet>(384)
         @Volatile var overflow=false
         @Volatile var stopping=false
     }
@@ -69,6 +93,7 @@ internal object Capture {
             return
         }
         val hd=State.quality=="1080p"
+        val taken=System.currentTimeMillis()
         val w=if(hd)1920 else 1280
         val h=if(hd)1080 else 720
         if(!video){
@@ -85,7 +110,7 @@ internal object Capture {
                         image.recycle()
                         done(false)
                     }else thread(name="nestling-photo"){
-                        val ok=runCatching{album(ctx,false){check(image.compress(Bitmap.CompressFormat.JPEG,95,it))}}.isSuccess
+                        val ok=runCatching{album(ctx,false,taken){check(image.compress(Bitmap.CompressFormat.JPEG,95,it))}}.isSuccess
                         image.recycle()
                         main.post{done(ok)}
                     }
@@ -94,28 +119,30 @@ internal object Capture {
             return
         }
         if(current!=null)return
-        val session=Session(owner)
-        status="Starting…"
-        current=session
-        message(ctx,"Recording includes camera audio, even when muted")
+        val tap=now()
+        // Attach the live queue in the same critical section as the snapshot.
+        val session=synchronized(owner.history){
+            val recent=owner.history.snapshot()
+            if(recent.isEmpty())null else Session(owner,recent).also{current=it}
+        }
+        if(session==null){
+            message(ctx,"Video not ready. Try Record again in a moment.")
+            return
+        }
+        started=tap
+        status="REC"
+        message(ctx,"Includes recent video and camera sound, even when muted")
         thread(name="nestling-clip"){
             val result=runCatching{
-                val deadline=now()+15000
-                var key:Packet?=null
-                while(!session.stopping && now()<deadline){
-                    val p=session.packets.poll(100,TimeUnit.MILLISECONDS)?:continue
-                    if(p.kind=='K'){key=p;break}
-                }
-                val initial=checkNotNull(key)
-                val start=now()
-                main.post{if(current===session && !session.stopping){started=start;status="REC"}}
-                album(ctx,true){out->
+                val prefix=session.prefix
+                val initial=prefix.removeFirst()
+                album(ctx,true,taken){out->
                     Movie(out,w,h,splitKey(initial.data)).use{movie->
                         SoundEncoder(movie).use{sound->
                             sound.start()
                             movie.video(initial,0)
-                            while(!session.stopping || session.packets.isNotEmpty()){
-                                val p=session.packets.poll(100,TimeUnit.MILLISECONDS)?:continue
+                            while(prefix.isNotEmpty() || !session.stopping || session.packets.isNotEmpty()){
+                                val p=if(prefix.isNotEmpty())prefix.removeFirst() else session.packets.poll(100,TimeUnit.MILLISECONDS)?:continue
                                 val t=p.time-initial.time
                                 if(p.kind=='A')sound.submit(p.data,t) else movie.video(p,t)
                             }
@@ -139,9 +166,13 @@ internal object Capture {
     }
     // Never let an encoder or slow disk block the monitor reader.
     fun offer(owner:Camera,kind:Char,time:Long,data:ByteArray){
-        val s=current?:return
-        if(s.owner!==owner || s.stopping)return
-        if(!s.packets.offer(Packet(kind,time,data))){
+        val packet=Packet(kind,time,data)
+        synchronized(owner.history){
+            if(!owner.running || owner.screen==null)return
+            owner.history.add(packet)
+            val s=current?:return
+            if(s.owner!==owner || s.stopping)return
+            if(s.packets.offer(packet))return
             s.overflow=true
             s.stopping=true
             main.post{if(current===s)status="Saving…"}
