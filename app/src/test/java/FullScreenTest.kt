@@ -39,6 +39,8 @@ class FullScreenTest {
             val surface=State.screen
             compose.runOnIdle {State.status="Live";State.image=true}
             repeat(4){i->
+                compose.onNodeWithContentDescription("Save photo").assertExists()
+                compose.onNodeWithContentDescription("Record video with camera audio").assertExists()
                 compose.onNodeWithContentDescription("Toggle full screen").performClick()
                 compose.runOnIdle {
                     val current=checkNotNull(find(compose.activity.window.decorView))

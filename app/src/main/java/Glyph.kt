@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
 enum class Mark(val path:String){
+    Photo("M2 7 H7 L9 4 H15 L17 7 H22 V20 H2 Z M16 13 A4 4 0 1 1 8 13 A4 4 0 1 1 16 13"),
     Expand("M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15"),
     Shrink("M9 4 V9 H4 M20 9 H15 V4 M15 20 V15 H20 M4 15 H9 V20"),
     FloatWindow("M2 4 H22 V20 H2 Z M11 11 H19 V17 H11 Z"),

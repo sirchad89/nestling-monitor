@@ -2,7 +2,7 @@
 
 **A local baby monitor for two Android phones, built with Kotlin, Jetpack Compose and Go.**
 
-A Logitech C920 supplies the video encoder. A pocket OpenWrt router shares the camera and microphones between two independent viewers. Each phone can keep listening with the screen locked, switch to sound-activated playback or mute the room while keeping fault alerts enabled. Media stays on the local network.
+A Logitech C920 supplies the video encoder. A pocket OpenWrt router shares the camera and microphones between two independent viewers. Each phone can keep listening with the screen locked, switch to sound-activated playback or mute the room while keeping fault alerts enabled. Nestling streams over the local network.
 
 <p align="center">
   <img src="docs/live.jpg" width="317" alt="Nestling Live on an Android phone showing a Christmas tree, active sound meter and continuous listening">
@@ -11,6 +11,12 @@ A Logitech C920 supplies the video encoder. A pocket OpenWrt router shares the c
 </p>
 
 *Left — a phone screenshot from a live C920 stream on the local network. Right — the Settings screen rendered by an Android UI test.*
+
+## Saving a moment in version 1.2
+
+The viewer can save a full-frame JPEG or start a timed MP4 clip from the live preview. The phone reuses the original H.264 video and encodes incoming stereo audio as AAC. A bounded queue keeps file writes off the live playback path. The router stores no recordings.
+
+Clips include camera audio even when playback is muted. Saved files appear in the Nestling album and may be copied by gallery backup services. The screenshots above predate these controls. Physical capture tests are pending.
 
 ## How it works
 

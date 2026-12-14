@@ -247,13 +247,53 @@ class Home:ComponentActivity(){
         if(!show)Box(Modifier.fillMaxSize().background(Color(0xff121211)),contentAlignment=Alignment.Center){
             if(active)Text(State.status,color=ivory) else Button(onClick={act("Start")},shape=rounded){Text("Start monitoring")}
         }
+        if(Capture.status.isNotEmpty()){
+            var seconds by remember(Capture.started){mutableLongStateOf(0)}
+            LaunchedEffect(Capture.started){
+                while(Capture.started>0){
+                    seconds=(now()-Capture.started)/1000
+                    delay(250)
+                }
+            }
+            val label=if(Capture.status=="REC")"REC %02d:%02d".format(seconds/60,seconds%60) else Capture.status
+            Text(label,Modifier.align(Alignment.TopCenter).padding(6.dp)
+                .background(Color.Black.copy(alpha=.8f),rounded).padding(horizontal=10.dp,vertical=4.dp),
+                color=ivory,fontWeight=FontWeight.Bold,fontSize=14.sp)
+        }
         if(!pip){
-            IconButton({act(if(full)"Shrink" else "Expand")},Modifier.align(Alignment.BottomEnd)){
-                Glyph(if(full)Mark.Shrink else Mark.Expand,"Toggle full screen",30)
+            Row(Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha=.62f),rounded)){
+                if(active && (show || Capture.status.isNotEmpty()))CaptureButtons()
+                IconButton({act(if(full)"Shrink" else "Expand")}){
+                    Glyph(if(full)Mark.Shrink else Mark.Expand,"Toggle full screen",30)
+                }
             }
             if(full && active) IconButton({act("PiP")},Modifier.align(Alignment.BottomStart)){Glyph(Mark.FloatWindow,"Picture in picture")}
             if(scale>1f)TextButton({scale=1f;offset=Offset.Zero},Modifier.align(Alignment.TopEnd)){Text("Reset")}
         }
         if(full && State.status!="Live" && active)Text(State.status,Modifier.align(Alignment.TopStart).background(ink).padding(5.dp),color=bad)
+    }
+}
+
+@Composable internal fun CaptureButtons(){
+    val context=LocalContext.current
+    var video by remember{mutableStateOf(false)}
+    val permission=android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+    val request=rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){
+        if(it)State.service?.capture(video)
+        else android.widget.Toast.makeText(context,"Storage permission needed to save to Nestling",android.widget.Toast.LENGTH_SHORT).show()
+    }
+    fun take(clip:Boolean){
+        if(Build.VERSION.SDK_INT>=29 || context.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED)
+            State.service?.capture(clip)
+        else {video=clip;request.launch(permission)}
+    }
+    val busy=Capture.status.isNotEmpty()
+    IconButton({take(false)},enabled=State.image && !Capture.snapping){Glyph(Mark.Photo,"Save photo",26)}
+    IconButton({if(busy)Capture.stop() else take(true)},enabled=Capture.status!="Saving…"){
+        Box(Modifier.size(26.dp).border(2.dp,ivory,RoundedCornerShape(50))
+            .semantics{contentDescription=if(busy)"Stop recording" else "Record video with camera audio"},
+            contentAlignment=Alignment.Center){
+            Box(Modifier.size(if(busy)12.dp else 16.dp).background(Color(0xffff6259),RoundedCornerShape(if(busy)2.dp else 8.dp)))
+        }
     }
 }

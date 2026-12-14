@@ -62,6 +62,7 @@ class Monitor:Service(){
     private var health=MonitorHealth(::now)
     private var monitoring=false
     private var client:Camera?=null
+    fun capture(video:Boolean){client?.let{Capture.begin(applicationContext,it,video)}}
     private var pair=listOf<String>()
     private val retry=RetryDelay()
     private val picture=Picture()
@@ -233,6 +234,7 @@ class Monitor:Service(){
         val staleAudio=Fault.AUDIO_LOST in h.warnings
         val staleVideo=Fault.VIDEO_FROZEN in h.warnings
         State.image=h.showFrame && video && c!=null
+        if(!State.image || staleAudio || staleVideo)Capture.stop(c)
         State.meter=if(h.meterAvailable)c?.level else null
         val status=when {
             terminal->failure

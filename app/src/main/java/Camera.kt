@@ -46,12 +46,13 @@ class Camera(private val context:Context, private val main:Handler, private val 
     }
 
     fun display(s:Surface?) {
-        if(s!==screen)resetId++
+        if(s!==screen){Capture.stop(this);resetId++}
         screen=s
         controls.offer(if(s==null)65 else 86)
     }
     fun resetVideo(){resetId++;controls.offer(86)}
     fun close(){
+        Capture.stop(this)
         running=false
         resetId++
         controls.offer(-1)
@@ -182,6 +183,7 @@ class Camera(private val context:Context, private val main:Handler, private val 
                             queue.offer(block)
                         }
                     }else{pictures++;if(kind=='K')syncFrames++}
+                    Capture.offer(this,kind,pts,bytes)
                     val s=screen
                     if(target!==s || generation!=resetId){
                         generation=resetId
