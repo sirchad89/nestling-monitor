@@ -1,0 +1,9 @@
+*.sh text eol=lf
+*.go text eol=lf
+*.py text eol=lf
+*.kt text eol=lf
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+service/boot text eol=lf
+service/manage text eol=lf
+service/nestling.init text eol=lf

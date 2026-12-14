@@ -1,0 +1,51 @@
+# Nestling
+
+**A local baby monitor for two Android phones, built with Kotlin, Jetpack Compose and Go.**
+
+A Logitech C920 supplies the video encoder. A pocket OpenWrt router shares the camera and microphones between two independent viewers. Each phone can keep listening with the screen locked, switch to sound-activated playback or mute the room while keeping fault alerts enabled. Media stays on the local network.
+
+<p align="center">
+  <img src="docs/monitor.png" width="295" alt="Nestling monitor screen with camera stopped, listening modes and independent volume controls">
+  &nbsp;&nbsp;
+  <img src="docs/settings.png" width="295" alt="Camera settings, sound sensitivity and independent connection and video alerts">
+</p>
+
+*Screens rendered from the Android UI tests with synthetic state. No camera footage is included.*
+
+## How it works
+
+```mermaid
+flowchart LR
+    C[C920 camera] -->|H.264 via USB| R[OpenWrt · Go relay]
+    M[Stereo microphones] -->|16 kHz PCM| R
+    R -->|TLS| A[Android viewer A]
+    R -->|TLS| B[Android viewer B]
+```
+
+- **One capture, two viewers.** The [Go relay](stream/main.go) assembles H.264 access units and starts each viewer on a sync frame. Bounded queues isolate slow connections. Each phone independently requests video or audio only.
+- **Separate failure signals.** [MonitorHealth](app/src/main/java/MonitorHealth.kt) tracks audio packets, decoded samples, playback progress and video presentation timestamps. A silent room and a still image are valid input. A stalled stream hides its last image and raises a fault.
+- **Continuous listening.** A foreground [Android service](app/src/main/java/Monitor.kt) owns the connection across UI changes. The [sound gate](app/src/main/java/Core.kt) keeps 200 ms of pre-roll and a five-second hold. Fault tones use separate volume controls.
+- **Constrained storage.** The target GL-AR300M had less than 400 KiB available for persistent installation. The private deployment keeps a small startup service on the router. A paired phone can supply a verified runtime archive to RAM after power loss. Cold boot recovery remains unverified on hardware.
+- **Local identity.** Each viewer verifies the pinned camera certificate before sending its pairing code. Android Keystore protects saved pairing data. The app does not request microphone access. Android screenshots are allowed and are subject to the phone’s own backup settings.
+
+## Run the tests
+
+The relay suite uses temporary in-memory TLS identities and synthetic packets. With Go 1.23 or later, run from the repository root.
+
+```sh
+(cd stream && go test -count=10 -timeout=90s .)
+```
+
+The Android tests require JDK 17, Android SDK platform 35 and build tools 36.0.0. Set `ANDROID_HOME` or configure `sdk.dir` in an ignored `local.properties` file. Use `gradlew.bat` on Windows.
+
+```sh
+./gradlew :app:testDebugUnitTest
+```
+
+This source snapshot includes the Android client, Go relay and tests. Debug tests run without a router, private certificate or recovery archive. A working deployment requires provisioning a matching camera service and pairing credentials. Release builds require deployment-specific assets. Signing keys, credentials, router configuration, private deployment scripts, APKs and media are excluded.
+
+## Validation and limits
+
+The C920 negotiated 1080p at 30 fps with stereo audio on the router. Two physical Android phones played the same stream. On one phone, disabling Wi-Fi triggered an audible fault and restoring Wi-Fi brought the stream back automatically while the other viewer continued. These are observations from development builds. Sustained frame rate, overnight operation and cold boot recovery have not been verified.
+
+A persistent ringing sound during playback remains under investigation. Android can stop the monitoring service, which prevents it from raising an alert. This is an experimental project. Keep an independent monitor available during testing.
