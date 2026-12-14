@@ -5,12 +5,12 @@
 A Logitech C920 supplies the video encoder. A pocket OpenWrt router shares the camera and microphones between two independent viewers. Each phone can keep listening with the screen locked, switch to sound-activated playback or mute the room while keeping fault alerts enabled. Media stays on the local network.
 
 <p align="center">
-  <img src="docs/monitor.png" width="295" alt="Nestling monitor screen with camera stopped, listening modes and independent volume controls">
+  <img src="docs/live.jpg" width="317" alt="Nestling Live on an Android phone showing a Christmas tree, active sound meter and continuous listening">
   &nbsp;&nbsp;
   <img src="docs/settings.png" width="295" alt="Camera settings, sound sensitivity and independent connection and video alerts">
 </p>
 
-*Screens rendered from the Android UI tests with synthetic state. No camera footage is included.*
+*Left — a phone screenshot from a live C920 stream on the local network. Right — the Settings screen rendered by an Android UI test.*
 
 ## How it works
 
