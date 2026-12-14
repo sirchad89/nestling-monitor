@@ -46,6 +46,10 @@ This source snapshot includes the Android client, Go relay and tests. Debug test
 
 ## Validation and limits
 
+**Version 1.0.1** · 30 Android tests passed in the public debug build. Ten runs of the Go suite exercised 100 simulated disconnect and rejoin cycles across two video profiles.
+
+One issue surfaced only on physical phones. Moving between the dashboard and full screen discarded the decoder’s output surface, leaving the viewer waiting for a sync frame. The fix keeps a single [video view](app/src/main/java/Home.kt) mounted and resizes it. A [Compose regression test](app/src/test/java/FullScreenTest.kt) toggles the control four times and verifies the same view changes width. A phone retest confirmed uninterrupted playback and that swiping the app away stops monitoring.
+
 The C920 negotiated 1080p at 30 fps with stereo audio on the router. Two physical Android phones played the same stream. On one phone, disabling Wi-Fi triggered an audible fault and restoring Wi-Fi brought the stream back automatically while the other viewer continued. These are observations from development builds. Sustained frame rate, overnight operation and cold boot recovery have not been verified.
 
 A persistent ringing sound during playback remains under investigation. Android can stop the monitoring service, which prevents it from raising an alert. This is an experimental project. Keep an independent monitor available during testing.
