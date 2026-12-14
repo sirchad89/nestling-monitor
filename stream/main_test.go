@@ -73,8 +73,12 @@ func testPair(t *testing.T, fullHD bool, expected string) {
 	codes := [2]string{"1111111111111111", "2222222222222222"}
 	connect := func(code string, ok bool) net.Conn {
 		a, b := net.Pipe()
-		go h.serve(tls.Server(a, &tls.Config{Certificates: []tls.Certificate{cert}}), codes)
-		c := tls.Client(b, &tls.Config{RootCAs: roots, ServerName: "relay.test"})
+		go h.serve(tls.Server(a, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"nestling/1.1"}}), codes)
+		cfg := &tls.Config{RootCAs: roots, ServerName: "relay.test"}
+		if fullHD && code == codes[0] {
+			cfg.NextProtos = []string{"nestling/1.1", "http/1.1"}
+		}
+		c := tls.Client(b, cfg)
 		c.SetDeadline(time.Now().Add(3 * time.Second))
 		request := code
 		if fullHD {
@@ -92,10 +96,13 @@ func testPair(t *testing.T, fullHD bool, expected string) {
 		return c
 	}
 	connect("0000000000000000", false)
+	if clients, always, _, _, _ := h.demandState(); clients || always {
+		t.Fatal("rejected viewer woke capture")
+	}
 	a := connect(codes[0], true)
 	b := connect(codes[1], true)
 	connect(codes[0], false)
-	read := func(c net.Conn, kind byte) {
+	read := func(c net.Conn, kind byte) byte {
 		var hdr [13]byte
 		if _, e := io.ReadFull(c, hdr[:]); e != nil {
 			t.Fatal(e)
@@ -105,6 +112,20 @@ func testPair(t *testing.T, fullHD bool, expected string) {
 		}
 		if _, e := io.ReadFull(c, hdr[:1]); e != nil {
 			t.Fatal(e)
+		}
+		return hdr[0]
+	}
+	if fullHD {
+		if a.(*tls.Conn).ConnectionState().NegotiatedProtocol != "nestling/1.1" {
+			t.Fatal("mode protocol")
+		}
+		for _, cmd := range []byte("QPD") {
+			if _, err := a.Write([]byte{cmd}); err != nil {
+				t.Fatal(err)
+			}
+			if (read(a, 'M') == 1) != (cmd == 'P') {
+				t.Fatal("shared camera mode")
+			}
 		}
 	}
 	mode := func(ch byte) {

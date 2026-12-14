@@ -17,6 +17,7 @@ object State {
     var status by mutableStateOf("Stopped")
     var detail by mutableStateOf("")
     var quality by mutableStateOf("Auto")
+    var alwaysOn by mutableStateOf<Boolean?>(null)
     var meter by mutableStateOf<Float?>(null)
     var image by mutableStateOf(false)
     var testMessage by mutableStateOf("")
@@ -169,6 +170,7 @@ class Monitor:Service(){
         }
     }
     fun restoring(){failure="Restoring camera software"}
+    fun requestMode(always:Boolean){client?.requestMode(always)}
     fun profile(hd:Boolean){
         if(!monitoring){
             monitoring=true
@@ -195,6 +197,7 @@ class Monitor:Service(){
         if(client!==c)return
         c.close()
         client=null
+        State.alwaysOn=null
         terminal=fatal
         failure=reason
         timing.lost(now())
@@ -212,6 +215,7 @@ class Monitor:Service(){
         if(State.service!==this)return
         val t=now()
         val c=client
+        State.alwaysOn=c?.alwaysOn
         if(c!=null && c.lastAudio>lastAudio){
             lastAudio=c.lastAudio
             health.audioPacket(lastAudio)
@@ -287,6 +291,7 @@ class Monitor:Service(){
         audio.abandonAudioFocusRequest(focus)
         if(::wake.isInitialized && wake.isHeld)wake.release()
         State.service=null
+        State.alwaysOn=null
         State.image=false
         State.status="Stopped"
         State.detail=""

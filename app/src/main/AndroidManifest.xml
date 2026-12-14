@@ -6,7 +6,7 @@
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <application android:label="Nestling" android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/nest" android:theme="@android:style/Theme.Material.NoActionBar">
-  <activity android:name=".Home" android:exported="true" android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" android:windowSoftInputMode="adjustResize">
+  <activity android:name=".Home" android:exported="true" android:launchMode="singleTop" android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" android:windowSoftInputMode="adjustResize">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
   <service android:name=".Monitor" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="mediaPlayback"/>

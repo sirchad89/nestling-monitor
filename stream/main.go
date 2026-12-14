@@ -1,4 +1,4 @@
-// Phase 1 only. No persistent accounts or stored media. One capture per device.
+// One shared capture per device. No stored media.
 package main
 
 import (
@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"sync"
 	"sync/atomic"
@@ -32,6 +31,8 @@ type viewer struct {
 }
 type hub struct {
 	sync.Mutex
+	always                              bool
+	modeClients                         [2]bool
 	fullHD                              bool
 	revoked                             [2]bool
 	clients                             [2]*viewer
@@ -124,6 +125,7 @@ func (h *hub) serve(c net.Conn, codes [2]string) {
 	}
 	v := &viewer{make(chan packet, 32), true, true, make(chan struct{})}
 	h.clients[slot] = v
+	h.modeClients[slot] = false
 	h.Unlock()
 	defer func() {
 		h.Lock()
@@ -147,6 +149,10 @@ func (h *hub) serve(c net.Conn, codes [2]string) {
 		for {
 			if _, err := io.ReadFull(c, cmd[:]); err != nil {
 				return
+			}
+			if cmd[0] == 'Q' || cmd[0] == 'D' || cmd[0] == 'P' {
+				h.setMode(slot, v, cmd[0])
+				continue
 			}
 			if cmd[0] != 'A' && cmd[0] != 'V' {
 				return
@@ -308,7 +314,7 @@ func run() error {
 		bind = "127.0.0.1"
 	}
 	listener, e := tls.Listen("tcp4", net.JoinHostPort(bind, "8447"), &tls.Config{
-		Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},
+		NextProtos: []string{"nestling/1.1"}, Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},
 		CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
 	})
 	if e != nil {
@@ -328,24 +334,30 @@ func run() error {
 		fps = "--set-parm=30"
 		h.fullHD = true
 	}
-	stop := make(chan string, 2)
-	for _, spec := range []struct {
-		args    []string
-		consume func(io.Reader) error
-	}{
+	specs := []captureSpec{
 		{[]string{"./arecord", "-q", "-D", os.Args[3], "-t", "raw", "-f", "S16_LE", "-c", "2", "-r", "16000", "--period-time=40000", "--buffer-time=240000"}, h.sound},
 		{[]string{"./v4l2-ctl", "-d", os.Args[2], "--set-fmt-video=" + res + ",pixelformat=H264", fps, "--stream-mmap=4", "--stream-to=-"}, h.video},
-	} {
-		cmd := exec.Command(spec.args[0], spec.args[1:]...)
-		r, err := cmd.StdoutPipe()
-		if err != nil {
-			return err
+	}
+	continuous := os.Getenv("NESTLING_RUN") == "continuous" && os.Getenv("NESTLING_CHECK") != "1"
+	var active *capture
+	defer func() { active.close() }()
+	if !continuous {
+		active, e = startCapture(specs, time.Now(), 0, 0, 0)
+		if e != nil {
+			return e
 		}
-		if err = cmd.Start(); err != nil {
-			return err
+	} else {
+		for slot, path := range []string{"revoke-1", "revoke-2"} {
+			if _, err := os.Stat(path); err == nil {
+				h.revoke(slot)
+			}
 		}
-		defer func() { cmd.Process.Kill(); cmd.Wait() }()
-		go func() { spec.consume(r); stop <- spec.args[0] }()
+		if e = reportCapture("sleeping"); e != nil {
+			return e
+		}
+		if e = os.WriteFile("ready", []byte("ready"), 0600); e != nil {
+			return e
+		}
 	}
 	if os.Getenv("NESTLING_CHECK") == "1" {
 		return h.check(codes, cert, listener)
@@ -373,7 +385,9 @@ func run() error {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	deadline := expiry(os.Getenv("NESTLING_RUN"))
-	var progressCheck progress
+	var policy demand
+	poll := time.NewTicker(250 * time.Millisecond)
+	defer poll.Stop()
 	defer h.status()
 	for {
 		select {
@@ -381,8 +395,31 @@ func run() error {
 			return nil
 		case <-quit:
 			return nil
-		case name := <-stop:
-			return fmt.Errorf("capture ended: %s", name)
+		case <-poll.C:
+			if active != nil && len(active.ended) > 0 {
+				return fmt.Errorf("capture child exited")
+			}
+			if !continuous {
+				continue
+			}
+			now := time.Now()
+			clients, always, a, f, k := h.demandState()
+			want := policy.wanted(now, clients, always)
+			if want && active == nil {
+				active, e = startCapture(specs, now, a, f, k)
+				if e != nil {
+					return e
+				}
+				if e = reportCapture("awake"); e != nil {
+					return e
+				}
+			} else if !want && active != nil {
+				active.close()
+				active = nil
+				if e = reportCapture("sleeping"); e != nil {
+					return e
+				}
+			}
 		case <-tick.C:
 			for slot, path := range []string{"revoke-1", "revoke-2"} {
 				if _, err := os.Stat(path); err == nil {
@@ -392,19 +429,21 @@ func run() error {
 			h.status()
 			h.Lock()
 			ok := h.audio > 0 && h.keys > 0 && h.frames > 0
-			stalled := progressCheck.update(h.audio, h.frames)
+			audio, frames, keys := h.audio, h.frames, h.keys
 			h.Unlock()
-			if deadline == nil && stalled {
-				return fmt.Errorf("capture stalled")
+			if continuous && active != nil {
+				if err := active.check(time.Now(), audio, frames, keys); err != nil {
+					return err
+				}
 			}
-			if ok {
+			if !continuous && ok {
 				if _, err := os.Stat("ready"); os.IsNotExist(err) {
 					if err = os.WriteFile("ready", []byte("ready"), 0600); err != nil {
 						return err
 					}
 				}
 			}
-			if !ok && time.Since(epoch) > 18*time.Second {
+			if !continuous && !ok && time.Since(epoch) > 18*time.Second {
 				return fmt.Errorf("no usable keyframe/audio")
 			}
 			if _, err := os.Stat("stop"); err == nil {

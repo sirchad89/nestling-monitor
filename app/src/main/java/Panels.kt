@@ -153,6 +153,9 @@ import nestling.Mode
     CardGroup("Camera"){
         Setting(Mark.Video,"Name",o.name){act("Name")}
         Setting(Mark.Quality,"Video quality",State.quality){act("Video quality")}
+        State.alwaysOn?.let { enabled->
+            Setting(Mark.Moon,"Camera mode",if(enabled)"Always on" else "On-demand"){act("Camera mode")}
+        }
         Setting(Mark.Wifi,"Connection",if(host.isEmpty())"Pair" else "Home Wi-Fi",false){act("Connection")}
     }
     CardGroup("Sound activation"){
@@ -182,5 +185,5 @@ import nestling.Mode
     }
     if(State.warning.isNotBlank())Label(State.warning,14,color=bad)
     Gap(12)
-    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Label("Nestling 1.0.1",13,color=softer)}
+    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Label("Nestling 1.1",13,color=softer)}
 }

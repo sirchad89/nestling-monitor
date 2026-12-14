@@ -23,6 +23,7 @@ flowchart LR
 ```
 
 - **One capture, two viewers.** The [Go relay](stream/main.go) assembles H.264 access units and starts each viewer on a sync frame. Bounded queues isolate slow connections. Each phone independently requests video or audio only.
+- **On-demand capture.** In service mode the [capture controller](stream/capture.go) opens both devices for the first authenticated viewer. After the last disconnect a 30-second grace period absorbs short Wi-Fi gaps. Background listeners count as viewers. The controller reaps both child processes before allowing a new capture session. USB power remains connected.
 - **Separate failure signals.** [MonitorHealth](app/src/main/java/MonitorHealth.kt) tracks audio packets, decoded samples, playback progress and video presentation timestamps. A silent room and a still image are valid input. A stalled stream hides its last image and raises a fault.
 - **Continuous listening.** A foreground [Android service](app/src/main/java/Monitor.kt) owns the connection across UI changes. The [sound gate](app/src/main/java/Core.kt) keeps 200 ms of pre-roll and a five-second hold. Fault tones use separate volume controls.
 - **Constrained storage.** The target GL-AR300M had less than 400 KiB available for persistent installation. The private deployment keeps a small startup service on the router. A paired phone can supply a verified runtime archive to RAM after power loss. Cold boot recovery remains unverified on hardware.
@@ -45,6 +46,8 @@ The Android tests require JDK 17, Android SDK platform 35 and build tools 36.0.0
 This source snapshot includes the Android client, Go relay and tests. Debug tests run without a router, private certificate or recovery archive. A working deployment requires provisioning a matching camera service and pairing credentials. Release builds require deployment-specific assets. Signing keys, credentials, router configuration, private deployment scripts, APKs and media are excluded.
 
 ## Validation and limits
+
+**Version 1.1** · Launching the paired Android app requests monitoring. Compatible clients negotiate an optional control channel over the same TLS stream. Either viewer can select Always on until the relay restarts. Legacy viewers receive only media. The [capture tests](stream/capture_test.go) exercise idle timing, viewer overlap, a revoked viewer, failed startup, process cleanup and reopening. The Android client uses the same foreground service for both modes.
 
 **Version 1.0.1** · 30 Android tests passed in the public debug build. Ten runs of the Go suite exercised 100 simulated disconnect and rejoin cycles across two video profiles.
 

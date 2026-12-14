@@ -47,8 +47,10 @@ class Home:ComponentActivity(){
     private var pip by mutableStateOf(false)
     private var inFront by mutableStateOf(false)
     private var previewSelected=true
+    private var launchPending=false
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        launchPending=savedInstanceState==null && intent.action==Intent.ACTION_MAIN
         enableEdgeToEdge(SystemBarStyle.dark(0),SystemBarStyle.dark(0))
         State.options=Local(this).read()
         setContent {
@@ -58,6 +60,15 @@ class Home:ComponentActivity(){
                 }
             }
         }
+    }
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent)
+        launchPending=intent.action==Intent.ACTION_MAIN
+    }
+    override fun onResume(){
+        super.onResume()
+        if(launchPending && State.service==null && Local(this).pair()!=null)start()
+        launchPending=false
     }
     override fun onStart(){
         super.onStart()
@@ -104,6 +115,7 @@ class Home:ComponentActivity(){
                 "Start"->if(paired)start() else dialog="Pair camera"
                 "Stop"->stopService(Intent(this,Monitor::class.java))
                 "Settings"->settings=true
+                "Camera mode"->dialog=if(State.alwaysOn==true)"Use on-demand capture?" else "Keep camera always on?"
                 "Back"->settings=false
                 "Expand"->full=true
                 "Shrink"->{full=false;settings=false;showControls=true}
@@ -153,6 +165,8 @@ class Home:ComponentActivity(){
                             Text(trouble,color=bad)
                         }
                         "Video quality"->Text("The router captures 1080p at 30 fps. Both phones share this setting. The 720p at 15 fps fallback uses less data. Changing the profile requires restarting the stream for both phones.")
+                        "Use on-demand capture?"->Text("For both phones, stop the camera and microphones 30 seconds after the last viewer disconnects. Background listening keeps them active.")
+                        "Keep camera always on?"->Text("The camera and microphones will stay active even when both phones stop monitoring. This affects both phones until you change it or the router service restarts.")
                         "Connection"->{
                             Text(if(paired)"Home Wi-Fi · $host\nPinned camera certificate\n${State.status}" else "No camera paired")
                             if(active){
@@ -172,6 +186,10 @@ class Home:ComponentActivity(){
                 }
             },confirmButton={TextButton(onClick={
                 when{
+                    dialog=="Use on-demand capture?" || dialog=="Keep camera always on?"->{
+                        State.service?.requestMode(dialog=="Keep camera always on?")
+                        dialog=""
+                    }
                     pairing->{
                         val address=if('.' in value)value.trim() else "192.168.1."+value.trim()
                         val secret=code.ifBlank{local.pair()?.last().orEmpty()}
@@ -182,8 +200,8 @@ class Home:ComponentActivity(){
                     rename->{if(value.isNotBlank()){change(o.copy(name=value.trim()));dialog=""}else trouble="Enter a name"}
                     else->dialog=""
                 }
-            }){Text(if(pairing)"Connect" else if(rename)"Save" else "Done")}},
-            dismissButton={if(pairing||rename)TextButton(onClick={dialog=""}){Text("Cancel")}})
+            }){Text(if(pairing)"Connect" else if(rename)"Save" else if(dialog.endsWith("?"))"Apply" else "Done")}},
+            dismissButton={if(pairing||rename||dialog.endsWith("?"))TextButton(onClick={dialog=""}){Text("Cancel")}})
         }
     }
 }

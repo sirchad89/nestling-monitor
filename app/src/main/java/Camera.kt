@@ -40,6 +40,10 @@ class Camera(private val context:Context, private val main:Handler, private val 
     @Volatile var level=0f
     @Volatile var expecting=false
     @Volatile var authenticated=false
+    @Volatile var alwaysOn:Boolean?=null
+    fun requestMode(always:Boolean){
+        if(authenticated && alwaysOn!=null)controls.offer(if(always)80 else 68)
+    }
 
     fun display(s:Surface?) {
         if(s!==screen)resetId++
@@ -87,6 +91,11 @@ class Camera(private val context:Context, private val main:Handler, private val 
                 val tls=ssl.socketFactory.createSocket(raw,host,8447,true) as SSLSocket
                 tls.enabledProtocols=tls.supportedProtocols.filter{it=="TLSv1.2"||it=="TLSv1.3"}.toTypedArray()
                 tls.soTimeout=6000
+                if(Build.VERSION.SDK_INT>=29){
+                    tls.sslParameters=tls.sslParameters.apply{
+                        applicationProtocols=arrayOf("nestling/1.1","http/1.1")
+                    }
+                }
                 tls.startHandshake()
                 val output=tls.outputStream
                 output.write("GET /cgi-bin/boot HTTP/1.0\r\nAuthorization: Bearer ${pair.last()}\r\n\r\n".toByteArray())
@@ -135,6 +144,7 @@ class Camera(private val context:Context, private val main:Handler, private val 
                 }
                 streamStart=now()
                 authenticated=true
+                if(Build.VERSION.SDK_INT>=29 && tls.applicationProtocol=="nestling/1.1")controls.offer(81)
                 main.post { if(running) events.profile(hd) }
                 thread(name="nestling-mode"){
                     try {
@@ -153,10 +163,15 @@ class Camera(private val context:Context, private val main:Handler, private val 
                     val kind=input.readUnsignedByte().toChar()
                     val size=input.readInt()
                     val pts=input.readLong()
-                    require(size in 1..1100000 && kind in "AKV")
+                    require(size in 1..1100000 && kind in "AKVM")
                     val bytes=ByteArray(size)
                     input.readFully(bytes)
                     receivedBytes+=size+13L
+                    if(kind=='M'){
+                        require(size==1 && bytes[0].toInt() in 0..1)
+                        alwaysOn=bytes[0].toInt()==1
+                        continue
+                    }
                     if(kind=='A'){
                         require(size==2560)
                         val block=AudioBlock(bytes,now())
