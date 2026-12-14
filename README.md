@@ -49,6 +49,8 @@ This source snapshot includes the Android client, Go relay and tests. Debug test
 
 **Version 1.1** · Launching the paired Android app requests monitoring. Compatible clients negotiate an optional control channel over the same TLS stream. Either viewer can select Always on until the relay restarts. Legacy viewers receive only media. The [capture tests](stream/capture_test.go) exercise idle timing, viewer overlap, a revoked viewer, failed startup, process cleanup and reopening. The Android client uses the same foreground service for both modes.
 
+**Hardware check** · The router reported both capture processes stopped while idle. On a physical C920, the blue lights came on when one paired phone launched the app and received live video and audio. After monitoring stopped, the lights went out again. USB power stayed connected.
+
 **Version 1.0.1** · 30 Android tests passed in the public debug build. Ten runs of the Go suite exercised 100 simulated disconnect and rejoin cycles across two video profiles.
 
 One issue surfaced only on physical phones. Moving between the dashboard and full screen discarded the decoder’s output surface, leaving the viewer waiting for a sync frame. The fix keeps a single [video view](app/src/main/java/Home.kt) mounted and resizes it. A [Compose regression test](app/src/test/java/FullScreenTest.kt) toggles the control four times and verifies the same view changes width. A phone retest confirmed uninterrupted playback and that swiping the app away stops monitoring.
