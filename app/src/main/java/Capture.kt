@@ -3,6 +3,7 @@ package local.nestling
 import android.content.*
 import android.graphics.Bitmap
 import androidx.core.graphics.createBitmap
+import androidx.core.content.edit
 import android.os.*
 import android.provider.MediaStore
 import android.view.PixelCopy
@@ -10,17 +11,34 @@ import android.widget.Toast
 import androidx.compose.runtime.*
 import java.io.*
 import java.time.*
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.util.concurrent.*
 import kotlin.concurrent.thread
 
 @Suppress("DEPRECATION")
 private fun album(ctx:Context,video:Boolean,taken:Long,write:(FileOutputStream)->Unit){
-    val name=captureName(Instant.ofEpochMilli(taken).atZone(ZoneId.systemDefault()).toLocalDateTime(),video)
+    val day=Instant.ofEpochMilli(taken).atZone(ZoneId.systemDefault()).toLocalDate()
     val mime=if(video)"video/mp4" else "image/jpeg"
     val resolver=ctx.contentResolver
     val table=if(video)MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    val dir=File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),"Nestling")
+    val names=DailyNames(day,video)
+    val prefs=ctx.getSharedPreferences("capture_counts",Context.MODE_PRIVATE)
+    val last=if(prefs.getString(names.extension,null)==day.toString())
+        prefs.getInt(names.extension+"_count",0) else 0
+    val existing=if(Build.VERSION.SDK_INT>=29){
+        val display=MediaStore.MediaColumns.DISPLAY_NAME
+        val path=MediaStore.MediaColumns.RELATIVE_PATH
+        runCatching{
+            resolver.query(table,arrayOf(display),"$path IN (?, ?) AND $display LIKE ?",
+                arrayOf("DCIM/Nestling/","DCIM/Nestling",names.prefix+"%"),null)?.use{cursor->
+                buildSet{while(cursor.moveToNext())add(cursor.getString(0))}
+            }
+        }.getOrNull().orEmpty()
+    }else{
+        check(dir.mkdirs() || dir.isDirectory)
+        dir.list().orEmpty().toSet()
+    }
+    val (number,name)=names.next(last,existing)
     val values=ContentValues().apply{
         put(MediaStore.MediaColumns.DISPLAY_NAME,name)
         put(MediaStore.MediaColumns.MIME_TYPE,mime)
@@ -30,14 +48,8 @@ private fun album(ctx:Context,video:Boolean,taken:Long,write:(FileOutputStream)-
             put(MediaStore.MediaColumns.RELATIVE_PATH,"DCIM/Nestling")
             put(MediaStore.MediaColumns.IS_PENDING,1)
         }else{
-            val dir=File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),"Nestling")
-            check(dir.mkdirs() || dir.isDirectory)
-            var candidate=File(dir,name)
-            var n=1
-            while(candidate.exists()){
-                candidate=File(dir,name.substringBeforeLast('.')+" ("+(n++)+")."+name.substringAfterLast('.'))
-            }
-            put(MediaStore.MediaColumns.DISPLAY_NAME,candidate.name)
+            val candidate=File(dir,name)
+            check(!candidate.exists())
             put(MediaStore.MediaColumns.DATA,candidate.absolutePath)
         }
     }
@@ -55,6 +67,11 @@ private fun album(ctx:Context,video:Boolean,taken:Long,write:(FileOutputStream)-
         resolver.delete(uri,null,null)
         throw e
     }
+    // Only completed saves advance the counter. Photos and videos have independent keys.
+    prefs.edit {
+        putString(names.extension,day.toString())
+        putInt(names.extension+"_count",number)
+    }
     // A gallery refresh is best effort. Never delete a saved file if indexing fails.
     runCatching{
         val column=MediaStore.MediaColumns.DATA
@@ -67,9 +84,19 @@ private fun album(ctx:Context,video:Boolean,taken:Long,write:(FileOutputStream)-
     }
 }
 
-internal fun captureName(date:LocalDateTime,video:Boolean):String =
-    date.format(DateTimeFormatter.ofPattern("'Nursery' MM／dd, HH：mm",Locale.US))+
-        if(video)".mp4" else ".jpg"
+internal class DailyNames(day:LocalDate,video:Boolean){
+    private val month="Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(' ')[day.monthValue-1]
+    val prefix="Nursery $month ${day.dayOfMonth}, "
+    val extension=if(video)"mp4" else "jpg"
+    fun next(last:Int,existing:Set<String>):Pair<Int,String>{
+        var number=last
+        while(true){
+            number++
+            val name=prefix+number.toString().padStart(3,'0')+"."+extension
+            if(name !in existing)return number to name
+        }
+    }
+}
 
 internal object Capture {
     private val main=Handler(Looper.getMainLooper())

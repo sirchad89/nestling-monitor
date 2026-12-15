@@ -185,5 +185,5 @@ import nestling.Mode
     }
     if(State.warning.isNotBlank())Label(State.warning,14,color=bad)
     Gap(12)
-    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Label("Nestling 1.2.1",13,color=softer)}
+    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Label("Nestling 1.2.2",13,color=softer)}
 }
